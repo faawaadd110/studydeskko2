@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>StudyDesk: Student Help System</title>
+<style>
+:root{color-scheme:light;--bg:#eef3f1;--card:#fff;--ink:#14302b;--line:#c5d5d0;--main:#0f6b5c;--on:#fff}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#10201d;--card:#182d29;--ink:#e6f1ee;--line:#34514a;--main:#5cc7b0;--on:#08201b}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Verdana,sans-serif}
+main{max-width:880px;margin:auto;padding:16px}h1{font:700 2rem Georgia,serif;margin:8px 0}
+nav{display:flex;flex-wrap:wrap;gap:4px;border-bottom:3px solid var(--main)}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;border-radius:6px}
+nav button{border-radius:8px 8px 0 0}button.on,form button{background:var(--main);color:var(--on)}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:16px 0}
+input,textarea{font:inherit;width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+textarea{grid-column:1/-1;min-height:80px}.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--card)}th,td{border:1px solid var(--line);padding:8px;text-align:left}
+.item{background:var(--card);border-left:4px solid var(--main);padding:10px 14px;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.done{opacity:.6;text-decoration:line-through}
+.bar{position:fixed;bottom:12px;display:flex;flex-direction:column;align-items:flex-start;max-width:calc(100% - 24px);z-index:2}
+#nb{left:12px}#hb{right:12px;align-items:flex-end}.pane{width:320px;max-width:100%;max-height:60vh;overflow:auto;background:var(--card);border:2px solid var(--main);border-radius:8px;padding:10px;margin-bottom:6px}
+.pane[hidden]{display:none}.pane form{display:flex;margin:8px 0 0}#log p{white-space:pre-wrap;margin:6px 0}main{padding-bottom:90px}
+:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}.bar{padding-bottom:env(safe-area-inset-bottom,0px)}
+</style></head><body><main>
+<h1>StudyDesk</h1><p>Student records, notes and exam revision in one place.</p>
+<nav id="nav"></nav><section id="view"></section>
+</main>
+<div class="bar" id="nb"><div class="pane" id="np" hidden></div><button onclick="notesBar()">Revision notes</button></div>
+<div class="bar" id="hb"><div class="pane" id="hp" hidden><div id="log" aria-live="polite"><p>Hi! Ask "how to prepare", "time table", "stress", "how to use", or type a word from your notes.</p></div>
+<form id="ask"><input id="qn" placeholder="Type your question" required><button>Send</button></form></div><button onclick="hp.hidden=!hp.hidden">Help</button></div>
+<script>
+const tabs={
+ students:{name:"Students",fields:[["roll","Roll number"],["name","Student name"],["cls","Class"]]},
+ results:{name:"Results",fields:[["roll","Roll number"],["subject","Subject"],["marks","Marks obtained","number"],["total","Total marks","number"]]},
+ notes:{name:"Notes",fields:[["subject","Subject"],["title","Title"],["text","Write your note","area"]]},
+ revision:{name:"Exam revision",fields:[["subject","Subject"],["topic","Topic to revise"],["date","Exam date","date"]]},
+ prep:{name:"Exam prep"}
+};
+let data={students:[{roll:"101",name:"Ali Khan",cls:"10-A"}],results:[{roll:"101",subject:"Biology",marks:"78",total:"100"}],
+ notes:[{subject:"Biology",title:"Cell",text:"The cell is the basic unit of life."}],revision:[{subject:"Physics",topic:"Newton's laws",date:""}]};
+try{data=JSON.parse(localStorage.getItem("studydesk"))||data}catch(e){}
+let cur="students",q="";
+const save=()=>{try{localStorage.setItem("studydesk",JSON.stringify(data))}catch(e){}};
+const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+const grade=p=>p>=80?"A+":p>=70?"A":p>=60?"B":p>=50?"C":p>=40?"D":"Fail";
+function render(){
+ nav.replaceChildren(...Object.keys(tabs).map(k=>el("button",{textContent:tabs[k].name,className:k==cur?"on":"",onclick:()=>{cur=k;q="";render()}})));
+ if(cur=="prep")return prep();
+ const f=el("form",{},...tabs[cur].fields.map(([n,l,t])=>{
+  const i=el(t=="area"?"textarea":"input",{name:n,placeholder:l,title:l,required:t!="date"});
+  if(t&&t!="area")i.type=t;if(t=="number")i.min=0;return i}),el("button",{textContent:"Add"}));
+ f.onsubmit=e=>{e.preventDefault();const r=Object.fromEntries(new FormData(f));
+  const msg=f.querySelector("[name=marks]");
+  if(cur=="results"&&(+r.total<=0||+r.marks>+r.total)){msg.setCustomValidity("Marks must not be more than total, and total must be above 0");f.reportValidity();msg.oninput=f.total.oninput=()=>msg.setCustomValidity("");return}
+  data[cur].push(r);save();render()};
+ const search=el("input",{placeholder:"Search by roll number, name or subject",value:q,oninput:e=>{q=e.target.value;list()}});
+ out=el("div");view.replaceChildren(f,search,out);list();
+}
+function list(){
+ const rows=data[cur].filter(r=>Object.values(r).join(" ").toLowerCase().includes(q.toLowerCase()));
+ const del=r=>el("button",{textContent:"Delete",onclick:e=>{if(e.target.textContent=="Delete"){e.target.textContent="Confirm delete";return}data[cur].splice(data[cur].indexOf(r),1);save();list()}});
+ if(!rows.length)return out.replaceChildren(el("p",{textContent:"Nothing to show. Add an entry using the form."}));
+ if(cur=="notes")return out.replaceChildren(...rows.map(r=>el("div",{className:"item"},el("b",{textContent:r.subject+": "+r.title}),el("div",{textContent:r.text}),del(r))));
+ if(cur=="revision")return out.replaceChildren(...rows.map(r=>el("div",{className:"item"},
+  el("span",{className:r.done?"done":"",textContent:r.subject+": "+r.topic+(r.date?" (exam "+r.date+")":"")+"  "}),
+  el("button",{textContent:r.done?"Revise again":"Mark revised",onclick:()=>{r.done=!r.done;save();list()}})," ",del(r))));
+ const res=cur=="results";
+ const head=tabs[cur].fields.map(x=>x[1]).concat(res?["Name","Percentage","Grade"]:[],"");
+ const body=rows.map(r=>{const cells=tabs[cur].fields.map(x=>r[x[0]]);
+  if(res){const p=r.marks/r.total*100;cells.push((data.students.find(s=>s.roll==r.roll)||{}).name||"Not registered",p.toFixed(1)+"%",grade(p))}
+  return el("tr",{},...cells.map(c=>el("td",{textContent:c})),el("td",{},del(r)))});
+ out.replaceChildren(el("div",{className:"wrap"},el("table",{},el("tr",{},...head.map(h=>el("th",{textContent:h}))),...body)));
+}
+const nav=document.getElementById("nav"),view=document.getElementById("view");let out;
+function prep(){
+ const up=data.revision.filter(r=>r.date).map(r=>({...r,d:Math.ceil((new Date(r.date+"T00:00")-new Date().setHours(0,0,0,0))/864e5)})).filter(r=>r.d>=0).sort((a,b)=>a.d-b.d);
+ const done=data.revision.filter(r=>r.done).length;
+ let n=0;const card=el("div",{className:"item"}),show=a=>{const c=data.notes[n%data.notes.length];
+  card.textContent=c?c.subject+": "+c.title+(a?"\n\n"+c.text:"\n\nSay the answer aloud, then check."):"Add notes to make flashcards."};show();
+ const clock=el("b",{textContent:left?fmt():"25:00"});clockEl=clock;
+ view.replaceChildren(el("h2",{textContent:"Upcoming exams"}),...(up.length?up.map(r=>el("div",{className:"item",textContent:r.subject+" ("+r.topic+"): "+(r.d?r.d+" day(s) left":"today")})):[el("p",{textContent:"Add exam dates in the Exam revision tab."})]),
+  el("p",{textContent:"Revised "+done+" of "+data.revision.length+" topics"}),el("progress",{max:data.revision.length||1,value:done}),
+  el("h2",{textContent:"Flashcards from your notes"}),card,el("button",{textContent:"Show answer",onclick:()=>show(true)})," ",el("button",{textContent:"Next card",onclick:()=>{n++;show()}}),
+  el("h2",{textContent:"25-minute study timer"}),clock," ",el("button",{textContent:"Start",onclick:start})," ",el("button",{textContent:"Reset",onclick:()=>{clearInterval(tick);tick=left=0;clockEl.textContent="25:00"}}));
+}
+let tick=0,left=0,clockEl;
+const fmt=()=>Math.floor(left/60)+":"+String(left%60).padStart(2,"0");
+function start(){if(tick)return;const end=Date.now()+(left||1500)*1000;tick=setInterval(()=>{left=Math.max(0,Math.round((end-Date.now())/1000));clockEl.textContent=left?fmt():"Time for a break!";if(!left){clearInterval(tick);tick=0}},500)}
+function notesBar(){np.hidden=!np.hidden;np.replaceChildren(el("b",{textContent:"Quick revision"}),...(data.notes.length?data.notes.map(x=>el("details",{},el("summary",{textContent:x.subject+": "+x.title}),el("p",{textContent:x.text}))):[el("p",{textContent:"No notes yet."})]))}
+const answers=[[/prepare|study|exam|revis/i,"Test yourself instead of only rereading, revise over several days, and practise past papers."],
+ [/time ?table|schedule|plan/i,"List your topics, put the nearest exam first, study in 25-minute blocks with 5-minute breaks."],
+ [/stress|tired|nervous|anxi/i,"Feeling nervous before exams is common. Take a short break, sleep well and talk to a teacher or family member if it feels too much."],
+ [/use|help|add/i,"Pick a tab, fill the form and press Add. Exam prep has flashcards and a timer."]];
+ask.onsubmit=e=>{e.preventDefault();const t=qn.value.trim().toLowerCase();if(!t)return;
+ const hit=data.notes.filter(x=>t.length>2&&(x.subject+" "+x.title+" "+x.text).toLowerCase().includes(t));
+ const a=hit.length?hit.map(x=>x.title+": "+x.text).join("\n"):(answers.find(x=>x[0].test(t))||[0,"I don't know that yet. Try one word from your notes, or ask your teacher."])[1];
+ log.append(el("p",{},el("b",{textContent:"You: "}),qn.value),el("p",{},el("b",{textContent:"Helper: "}),a));qn.value="";hp.scrollTop=hp.scrollHeight};
+render();
+</script></body></html>
